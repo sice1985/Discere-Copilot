@@ -1,0 +1,73 @@
+# Google Cloud Build CI/CD Pipeline
+# Stages:
+#   1. Run Backend E2E Pytest Suite
+#   2. Build Multi-Stage Container Image (Frontend SPA + FastAPI Backend)
+#   3. Push Versioned Image to Artifact Registry
+#   4. Deploy Zero-Downtime Revision to Google Cloud Run (v2)
+
+substitutions:
+  _REGION: southamerica-east1
+  _AR_REPO: discere-copiloto
+  _SERVICE_NAME: discere-copiloto-multimodal
+  _SERVICE_ACCOUNT: discere-copiloto-sa@${PROJECT_ID}.iam.gserviceaccount.com
+
+steps:
+  # Step 1: Automated E2E verification before packaging
+  - id: "test-backend"
+    name: "python:3.12-slim"
+    entrypoint: "bash"
+    args:
+      - "-c"
+      - |
+        pip install --no-cache-dir -r backend/requirements.txt
+        pytest -q backend/tests
+
+  # Step 2: Multi-stage Docker build (Node 22 SPA + Python 3.12 non-root runtime)
+  - id: "build-image"
+    name: "gcr.io/cloud-builders/docker"
+    waitFor: ["test-backend"]
+    args:
+      - "build"
+      - "-t"
+      - "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE_NAME}:${SHORT_SHA}"
+      - "-t"
+      - "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE_NAME}:latest"
+      - "."
+
+  # Step 3: Push to Artifact Registry
+  - id: "push-image"
+    name: "gcr.io/cloud-builders/docker"
+    waitFor: ["build-image"]
+    args:
+      - "push"
+      - "--all-tags"
+      - "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE_NAME}"
+
+  # Step 4: Deploy to Cloud Run with least-privilege IAM & Secret Manager bindings
+  - id: "deploy-cloud-run"
+    name: "gcr.io/google.com/cloudsdktool/cloud-sdk:slim"
+    waitFor: ["push-image"]
+    entrypoint: "gcloud"
+    args:
+      - "run"
+      - "deploy"
+      - "${_SERVICE_NAME}"
+      - "--image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE_NAME}:${SHORT_SHA}"
+      - "--region=${_REGION}"
+      - "--platform=managed"
+      - "--service-account=${_SERVICE_ACCOUNT}"
+      - "--port=8080"
+      - "--cpu=2"
+      - "--memory=1Gi"
+      - "--min-instances=0"
+      - "--max-instances=50"
+      - "--concurrency=80"
+      - "--set-env-vars=ENVIRONMENT=production,GOOGLE_CLOUD_PROJECT=${PROJECT_ID},GOOGLE_CLOUD_LOCATION=global,GOOGLE_GENAI_USE_ENTERPRISE=true,GEMINI_PRIMARY_MODEL=gemini-4-hydrogen,GEMINI_FALLBACK_MODEL=gemini-3.5-flash-lite,GEMINI_TTS_MODEL=gemini-3.8-flash-lite-tts"
+      - "--allow-unauthenticated"
+
+images:
+  - "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE_NAME}:${SHORT_SHA}"
+  - "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE_NAME}:latest"
+
+options:
+  logging: CLOUD_LOGGING_ONLY

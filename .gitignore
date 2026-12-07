@@ -1,0 +1,37 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*credentials*.json
+
+# Python & Backend
+**/__pycache__/
+**/*.py[cod]
+**/.venv/
+**/venv/
+**/.pytest_cache/
+.coverage
+htmlcov/
+
+# Local Databases & Local Signed Media Storage
+backend/*.db
+backend/*.db-*
+backend/*.sqlite*
+backend/.local_storage/
+
+# Frontend (Node / Vite)
+frontend/node_modules/
+frontend/dist/
+npm-debug.log*
+
+# Terraform state & local overrides
+deploy/terraform/.terraform/
+deploy/terraform/*.tfstate*
+deploy/terraform/.terraform.lock.hcl
+
+# OS & Editor artifacts
+.DS_Store
+Thumbs.db

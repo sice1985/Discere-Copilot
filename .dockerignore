@@ -1,0 +1,17 @@
+# Exclude virtual environments, dependencies, secrets, and build caches from Docker context
+**/.venv/
+**/venv/
+**/__pycache__/
+**/*.pyc
+**/.pytest_cache/
+frontend/node_modules/
+frontend/dist/
+backend/discere_local.db*
+backend/.local_storage/
+.env
+.env.*
+!.env.example
+deploy/terraform/.terraform/
+deploy/terraform/*.tfstate*
+deploy/terraform/*.tfvars
+.git/

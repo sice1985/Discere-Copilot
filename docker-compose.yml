@@ -1,0 +1,60 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: discere-mysql8
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-discere_root_dev_change_me}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-discere_copiloto}
+      MYSQL_USER: ${MYSQL_USER:-discere_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-discere_app_dev_change_me}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql8_data:/var/lib/mysql
+      - ./backend/sql/init_mysql8.sql:/docker-entrypoint-initdb.d/01_init_mysql8.sql:ro
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-authentication-plugin=mysql_native_password
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-discere_root_dev_change_me}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: discere-copiloto-app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: "8080"
+      ENVIRONMENT: "development"
+      DATABASE_URL: "mysql+pymysql://${MYSQL_USER:-discere_app}:${MYSQL_PASSWORD:-discere_app_dev_change_me}@mysql:3306/${MYSQL_DATABASE:-discere_copiloto}?charset=utf8mb4"
+      GOOGLE_API_KEY: "${GOOGLE_API_KEY:-}"
+      GOOGLE_CLOUD_PROJECT: "${GOOGLE_CLOUD_PROJECT:-}"
+      GOOGLE_CLOUD_LOCATION: "${GOOGLE_CLOUD_LOCATION:-global}"
+      GOOGLE_GENAI_USE_ENTERPRISE: "${GOOGLE_GENAI_USE_ENTERPRISE:-false}"
+      GEMINI_PRIMARY_MODEL: "${GEMINI_PRIMARY_MODEL:-gemini-4-hydrogen}"
+      GEMINI_FALLBACK_MODEL: "${GEMINI_FALLBACK_MODEL:-gemini-3.5-flash-lite}"
+      GEMINI_TTS_MODEL: "${GEMINI_TTS_MODEL:-gemini-3.8-flash-lite-tts}"
+      GCS_BUCKET_NAME: "${GCS_BUCKET_NAME:-}"
+      JWT_SECRET_KEY: "${JWT_SECRET_KEY:-}"
+      MEDIA_HMAC_SECRET: "${MEDIA_HMAC_SECRET:-}"
+      RESEARCH_ANON_SALT: "${RESEARCH_ANON_SALT:-}"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health/readiness', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  mysql8_data:

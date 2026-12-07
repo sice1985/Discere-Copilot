@@ -1,0 +1,179 @@
+# =============================================================================
+# High-Availability Kubernetes Deployment (GKE & Rancher Compatible)
+# Portable Cloud-Native manifest with HPA, Probes, Non-Root Security & NetworkPolicy
+# =============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: discere-copiloto
+  labels:
+    app.kubernetes.io/part-of: discere-copiloto-multimodal
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: discere-copiloto-multimodal
+  namespace: discere-copiloto
+  labels:
+    app: discere-copiloto-multimodal
+    version: "2.0.0"
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: discere-copiloto-multimodal
+  template:
+    metadata:
+      labels:
+        app: discere-copiloto-multimodal
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: app
+          image: southamerica-east1-docker.pkg.dev/PROJECT_ID/discere-copiloto/discere-copiloto-multimodal:2.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: PORT
+              value: "8080"
+            - name: ENVIRONMENT
+              value: "production"
+            - name: GEMINI_PRIMARY_MODEL
+              value: "gemini-4-hydrogen"
+            - name: GEMINI_FALLBACK_MODEL
+              value: "gemini-3.5-flash-lite"
+            - name: GEMINI_TTS_MODEL
+              value: "gemini-3.8-flash-lite-tts"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: discere-copiloto-secrets
+                  key: database-url
+            - name: JWT_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: discere-copiloto-secrets
+                  key: jwt-secret-key
+            - name: MEDIA_HMAC_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: discere-copiloto-secrets
+                  key: media-hmac-secret
+            - name: RESEARCH_ANON_SALT
+              valueFrom:
+                secretKeyRef:
+                  name: discere-copiloto-secrets
+                  key: research-anon-salt
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+          livenessProbe:
+            httpGet:
+              path: /health/liveness
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health/readiness
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: discere-copiloto-svc
+  namespace: discere-copiloto
+spec:
+  type: ClusterIP
+  selector:
+    app: discere-copiloto-multimodal
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: discere-copiloto-hpa
+  namespace: discere-copiloto
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: discere-copiloto-multimodal
+  minReplicas: 2
+  maxReplicas: 30
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 75
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: discere-copiloto-netpol
+  namespace: discere-copiloto
+spec:
+  podSelector:
+    matchLabels:
+      app: discere-copiloto-multimodal
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 8080
+  egress:
+    - ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 3306
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
